@@ -8,6 +8,12 @@ LOCKFILE=${WORKDIR}/.lock
 GPG_PRIVATE_KEY_NAME="${INPUT_SIGNING_KEY_NAME}"
 GPG_PRIVATE_KEY_FILE="${INPUT_SIGNING_KEY_FILE}"
 
+if [ ${INPUT_DISTRO_VERSION} -ge 9 ]
+then
+  GPG_PRIVATE_PQC_KEY_NAME="${INPUT_SIGNING_PQC_KEY_NAME}"
+  GPG_PRIVATE_PQC_KEY_FILE="${INPUT_SIGNING_PQC_KEY_FILE}"
+fi
+
 if [ -f ${LOCKFILE} ]
 then
   count=0
@@ -73,7 +79,10 @@ then
   #Signing all rpms that were created
   if [ $RC -eq 0 ] 
   then
-    gpg --batch  --passphrase-file ${WORKDIR}/.${GPG_PRIVATE_KEY_FILE}.passphrase --import ${WORKDIR}/${GPG_PRIVATE_KEY_FILE}
+    gpg --batch \
+      --passphrase-file ${WORKDIR}/.${GPG_PRIVATE_KEY_FILE}.passphrase \
+      --import \
+      ${WORKDIR}/${GPG_PRIVATE_KEY_FILE}
     rc1=$?
     [ $rc1 -ne 0 ] && echo "::error title=RPMbuild::Could not import private key."
 
@@ -87,6 +96,26 @@ then
     rc2=$(( $rc2 + $? ))
 
     RC=$(( $RC + $rc1 + $rc2 ))
+
+    if [ ${INPUT_DISTRO_VERSION} -ge 9 ]
+    then
+      sq key import \
+        --batch \
+        --passphrase-file ${WORKDIR}/.${GPG_PRIVATE_PQC_KEY_FILE}.passphrase \
+        ${WORKDIR}/${GPG_PRIVATE_PQC_KEY_FILE}
+      rc3=$?
+      [ $rc3 -ne 0 ] && echo "::error title=RPMbuild::Could not import PQC private key."
+
+      export GPG_TTY=$(tty)
+      rpmsign --define="_gpg_name ${GPG_PRIVATE_PQC_KEY_NAME}" \
+        --define="_gpg_sign_cmd_extra_args --batch --passphrase-file ${WORKDIR}/.${GPG_PRIVATE_PQC_KEY_FILE}.passphrase --pinentry-mode loopback" \
+        --addsign ${WORKDIR}/rpmbuild/RPMS/*/*.rpm
+      rc4=$?
+      [ $rc4 -ne 0 ] && echo "::error title=RPMbuild::Could not sign the RPMs that were previously generated with PQC key."
+      rpm -qpi ${WORKDIR}/rpmbuild/RPMS/*/*.rpm | grep ^Sign
+      rc4=$(( $rc4 + $? ))
+
+      RC=$(( $RC + $rc3 + $rc4 ))
   fi
 else
   echo "::error title=RPMbuild::Unable to create directories under ${WORKDIR}"

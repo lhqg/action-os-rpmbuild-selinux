@@ -40,6 +40,14 @@ inputs:
     description: 'GPG key file'
     required: true
     default: ''
+  gpg_pqc_name:
+    description: 'GPG pretty name of the PQC key'
+    required: false
+    default: ''
+  gpg_private_pqc_key_file:
+    description: 'GPG PQC key file'
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
@@ -53,6 +61,16 @@ runs:
         then
           echo '::error::Distribution must be one of almalinux,fedora,rhel,centos,rockylinux.'
           exit 1
+        fi
+
+        grep -qE '^(9|10)$' <<< "${{ inputs.distro_version }}"
+        if [ $? -eq 0 ]
+        then
+          if [ -z "${{ inputs.gpg_pqc_name }}" ] || [ -z "${{ inputs.gpg_private_pqc_key_file }}" ]
+          then
+            echo '::error::GPG PQC key name and file must be provided for RHEL 9/10.'
+            exit 1
+          fi
         fi
 
         grep -qEi '^[a-z0-9_.-]+/?$' <<< '${{inputs.source_repo_location}}'
@@ -92,6 +110,8 @@ runs:
           --env INPUT_PROVIDED_RELEASE \
           --env INPUT_SIGNING_KEY_NAME \
           --env INPUT_SIGNING_KEY_FILE \
+          --env INPUT_SIGNING_PQC_KEY_NAME \
+          --env INPUT_SIGNING_PQC_KEY_FILE \
           --workdir /source "${IMAGE_NAME}"
       working-directory: ${{github.workspace}}
       env:
@@ -101,4 +121,6 @@ runs:
         INPUT_PROVIDED_RELEASE: "${{inputs.provided_release}}"
         INPUT_SIGNING_KEY_NAME: "${{inputs.gpg_name}}"
         INPUT_SIGNING_KEY_FILE: "${{inputs.gpg_private_key_file}}"
+        INPUT_SIGNING_PQC_KEY_NAME: "${{inputs.gpg_pqc_name}}"
+        INPUT_SIGNING_PQC_KEY_FILE: "${{inputs.gpg_private_pqc_key_file}}"
         IMAGE_NAME: "LHQG/${{ inputs.distro }}-${{ inputs.distro_version }}-${{ inputs.platform }}:latest"
